@@ -1,16 +1,11 @@
-## 단어
-- 제너레이터 스트리밍?
-- 데코레이터?
-- JSONL? CSV?
-- CRUD?
-- 모델, 저장소, 서비스, CLI의 structure?
-- yield?
-- 옵션 표기 `--`
-- `--limit N`?
-
-- 스택 트레이스?
-
-
+목차
+- [1. 제너레이터 스트리밍 (Generator Streaming)](#1-제너레이터-스트리밍-generator-streaming)
+- [2. 'yield'](#2-yield)
+- [3. 데코레이터 (Decorator)](#3-데코레이터-decorator)  
+- [4. JSONL, CSV](#4-jsonl-csv)
+- [5. CRUD](#5-crud)
+- [6. Stack Trace](#6-stack-trace)
+- [7. 모델, 저장소, 서비스, CLI의 structure](#7-모델-저장소-서비스-cli의-structure)
 
 
 ------
@@ -91,7 +86,7 @@ def search_transactions():
     - 제너레이터 스트리밍과 찰떡궁합
         - Why? 한 줄 읽고 yield, 한 줄 읽고 yield
 
-### 4.2
+### 4.2 CSV
 
 
 ### 4.3 프로젝트 내
@@ -119,6 +114,23 @@ def search_transactions():
 | **복잡한 데이터** | 리스트/객체 저장하기 번거로움 | 리스트(`["a", "b"]`), 딕셔너리 쉽게 저장 가능 |
 | **스트리밍 처리** | 가능하지만 파싱 규칙 까다로움 | 한 줄씩 읽어 `json.loads()` 하면 끝 |
 | **호환성** | 엑셀에서 바로 열림 | 엑셀에서 바로는 안 열림 (텍스트 에디터나 전용 도구 필요) |
+
+
+## 5. CRUD
+- CREATE
+- READ
+- UPDATE
+- DELETE
+
+
+
+## 6. Stack Trace
+- 프로프램 실행 중 에러가 발생했을 때, 에러가 터진 지점까지 어떤 함수들이 어떤 순서로 호출되었는지를 역순으로 기록한 호출 경로(Call Stack) 목록
+    - 역순: 실행순으로 스택에 넣었다가 하나씩 빼기 때문에
+
+
+## 7. 모델, 저장소, 서비스, CLI의 structure
+
 
 ------
 
