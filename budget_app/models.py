@@ -76,6 +76,8 @@ class SummaryResult:
     total_expense: int
     balance: int
     category_expenses: List[tuple[str, int]]  # Sorted list of (category, total_amount)
+    # 타입 힌트
+    # budget_amount = None -> @dataclass가 필드(클래스에 속한)가 아니라 그냥 클래스 변수인가보다 하고 무시함  
     budget_amount: Optional[int] = None
     has_data: bool = True
 

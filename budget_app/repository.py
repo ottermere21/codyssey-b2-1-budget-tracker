@@ -11,12 +11,13 @@ from budget_app.models import Transaction, Category, Budget
 
 DEFAULT_CATEGORIES = ["food", "transport", "living", "leisure", "salary", "etc"]
 
-
+# 파일 전체를 메모리에 올리지 않고 역순 스트리밍 제공
 def reverse_readline_generator(file_path: Path, buffer_size: int = 8192) -> Generator[str, None, None]:
     """Yield lines in reverse order (bottom-to-top) using chunk-based streaming without full memory loading."""
     if not file_path.exists() or file_path.stat().st_size == 0:
         return
 
+    # 파일을 바이너리모드('rb')로 오픈 후, 파일 끝으로 이동
     with open(file_path, "rb") as f:
         f.seek(0, os.SEEK_END)
         position = f.tell()
@@ -48,7 +49,8 @@ def reverse_readline_generator(file_path: Path, buffer_size: int = 8192) -> Gene
             if decoded:
                 yield decoded
 
-
+# 파일을 텍스트 모드로 열어 for line in f:로 한 줄씩 읽으며 공백 제거 후, yield
+# update, delete, summary, export 등 처음부터 끝까지 순차 스캔 필요할 때 사용
 def forward_readline_generator(file_path: Path) -> Generator[str, None, None]:
     """Yield lines in forward order (top-to-bottom) using streaming."""
     if not file_path.exists():
@@ -106,7 +108,7 @@ class TransactionRepository:
                 f"거래 내역 저장 실패: {e}",
                 hint=f"저장 파일 권한 및 디스크 용량을 확인하세요: {self.file_path}"
             )
-
+    # reverse 인자에 따라, 각 줄을 json.loads()로 파싱하고 Transaction 객체로 변환 후 yield함. 꺠지면 continue
     def stream_all(self, reverse: bool = False) -> Generator[Transaction, None, None]:
         """Stream all transactions one by one as a generator."""
         line_gen = reverse_readline_generator(self.file_path) if reverse else forward_readline_generator(self.file_path)

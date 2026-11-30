@@ -377,12 +377,14 @@ class BudgetService:
         try:
             with open(csv_file, "r", encoding="utf-8-sig") as f:
                 reader = csv.DictReader(f)
+                # 파일 없으면 중단
                 if not reader.fieldnames:
                     raise ValidationError(
                         "CSV 파일이 비어있거나 올바른 형식이 아닙니다.",
                         hint="헤더 행(date,type,category,amount,memo,tags)을 포함해야 합니다."
                     )
 
+                # 헤더 빠져있으면 함수 종료
                 fieldnames = [fn.strip().lower() for fn in reader.fieldnames if fn]
                 required_fields = ["date", "type", "category", "amount"]
                 for req in required_fields:
@@ -392,6 +394,7 @@ class BudgetService:
                             hint="date, type, category, amount, memo, tags 컬럼을 포함해야 합니다."
                         )
 
+                # 행 단위 처리: 깨진 행 있으면 건너뛰고, 정상 행만 저장
                 for row_idx, row in enumerate(reader, start=2):
                     try:
                         clean_row = {k.strip().lower(): v.strip() for k, v in row.items() if k is not None and v is not None}
@@ -426,6 +429,7 @@ class BudgetService:
                         )
                         self.tx_repo.add(new_tx)
                         imported_count += 1
+                    # 에러 생기면 건너뛰기    
                     except Exception:
                         skipped_count += 1
 

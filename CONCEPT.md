@@ -129,7 +129,81 @@ def search_transactions():
     - 역순: 실행순으로 스택에 넣었다가 하나씩 빼기 때문에
 
 
-## 7. 모델, 저장소, 서비스, CLI의 structure
+## 7. 'list --limit 2'동작 단계
+- 최신 순으로 2개의 데이터만 보려고 함. 이 때, 전체 파일을 `.reverse()`를 통해서 역순으로 변경XXX
+    - 파일이 커지면 시간이 오래 걸리게 되고, 메모리에 전체 다 안올라감? 
+- 동작 단계
+    1. 파일 끝으로 포인터 이동: 파일을 바이너리모드('rb')로 연 뒤, 파일 포인터를 파일의 가장 끝 위치(os.SEEK_END)로 이동
+    2. 역방향 바이트 탐색 및 줄바꿈(\n) 감지: 포인터를 끝에서 앞쪽으로 한 바이트씩/고정된 작은 청크 단위로 이동시키며 \n의 바이트 오프셋을 찾음
+    3. 단일 라인 추출 및 디코딩: 두 개의 연속된 줄바꿈 사이(또는 마지막 줄바꿈 문자와 파일 끝 사이)의 바이트 구간이 특정 되면, 해당 구간만 읽어 UTF-8 문자열로 디코딩
+    4. JSON 파싱 및 yield 반환: 추출된 한 줄을 json.loads()로 파싱하여 Transaction 객체로 변환한 뒤 제너레이터(yield)를 통해 호출부로 즉시 전달
+    5. 반복 및 조기 종료: 호출부에서 다음 데이터가 필요할 때마다 2~4단계를 반복하여 이전 줄을 역순으로 읽음. 2개의 최신 내역만 요청받은 경우, 2번째 객체가 yield된 직후 스캔을 멈추고 파일 닫음
+- 이런 방식을 통해 100만건 데이터가 쌓여도, 전체 데이터를 리스트에 담에 `.reverse()` 수행할 필요 없이, 필요한 개수만큼만 뒤에서 부터 잘라 읽어 시간,메모리 절약 가능
+
+---
+
+### 7.1 `stream_all`, `list_transactions`, `cmd_list` 실제 코드 실행 흐름
+
+[repository.py](file:///Users/ys/Desktop/STUDY/Codyssey/codyssey-b2-1-budget-tracker/budget_app/repository.py#L110-L118)의 `stream_all`과 [service.py](file:///Users/ys/Desktop/STUDY/Codyssey/codyssey-b2-1-budget-tracker/budget_app/service.py#L90-L100)의 `list_transactions`, 그리고 이를 호출하는 [cli.py](file:///Users/ys/Desktop/STUDY/Codyssey/codyssey-b2-1-budget-tracker/budget_app/cli.py#L114-L124)의 `cmd_list`가 실제로 **탁구공을 주고받듯** 어떻게 번갈아 실행되는지 따라가 보겠습니다.
+
+#### 관련 코드 나란히 보기
+
+```python
+# 1. repository.py (L110-118)
+def stream_all(self, reverse: bool = False) -> Generator[Transaction, None, None]:
+    line_gen = reverse_readline_generator(self.file_path) if reverse else forward_readline_generator(self.file_path)
+    for line in line_gen:                    # (R1) 줄 제너레이터에게 다음 1줄 요청
+        try:
+            data = json.loads(line)
+            yield Transaction.from_dict(data) # (R2) Transaction 1개 건네고 일시 정지!
+        except (json.JSONDecodeError, KeyError, ValueError):
+            continue
+
+# 2. service.py (L90-100)
+def list_transactions(self, limit: int = 20) -> Generator[Transaction, None, None]:
+    if limit <= 0:
+        raise ValidationError(...)
+    count = 0
+    for tx in self.tx_repo.stream_all(reverse=True):  # (S1) stream_all에게 다음 1건 요청
+        yield tx                                      # (S2) 호출자에게 1건 건네고 일시 정지!
+        count += 1                                    # (S3) 다음 요청 오면 여기서 재개
+        if count >= limit:
+            break                                     # (S4) limit 채우면 종료!
+
+# 3. cli.py (L116-117)
+limit = args.limit if args.limit is not None else 20
+transactions = list(self.service.list_transactions(limit=limit))  # (C1) 값을 하나씩 끝까지 요구
+```
+
+#### `limit = 2`일 때 단계별 실행 추적
+
+##### 0단계: 준비만 해두는 시점 (파일 읽기 시작 안 함)
+- `cli.py`에서 `self.service.list_transactions(limit=2)`를 호출하면, 안에 `yield`가 있기 때문에 **함수 본문은 한 줄도 실행되지 않고** 제너레이터 객체만 만들어집니다.
+- `list(...)`가 내부적으로 첫 번째 값을 꺼내기 위해 `next()`를 호출하는 순간 비로소 실행이 시작됩니다.
+
+##### 1단계: 첫 번째 거래(`TX-000010`) 꺼내기
+1. **(S1)** `list_transactions`가 `stream_all(reverse=True)`에게 첫 번째 `tx`를 달라고 요청합니다.
+2. **(R1)** `stream_all`이 `reverse_readline_generator`에게 파일 맨 끝에서 첫 번째 줄을 달라고 요청합니다. (이때 파일 끝부분 8KB만 읽고 첫 줄 문자열을 얻음)
+3. **(R2)** `stream_all`이 `json.loads(line)` → `Transaction.from_dict(data)`로 첫 번째 객체를 만든 뒤 `yield`를 만나 **값을 `list_transactions`에 건네주고 `stream_all`은 그 줄(L116)에 책갈피를 꽂고 일시 정지**합니다.
+4. **(S2)** `list_transactions`는 받은 `tx`를 `yield tx`로 `cli.py`의 `list(...)`에 건네주고 **자기 자신도 L97에 책갈피를 꽂고 일시 정지**합니다. (`count`는 아직 `0`)
+
+##### 2단계: 두 번째 거래(`TX-000009`) 꺼내기
+1. `cli.py`의 `list(...)`가 결과 리스트에 `TX-000010`을 넣고, **"다음 거 하나 더 줘!"**라고 요청합니다.
+2. **(S3)** `list_transactions`가 아까 멈췄던 L97 바로 다음 줄(`count += 1`)부터 실행을 재개합니다. `count`가 `1`이 되고 `1 >= 2`는 거짓이므로 `for`문의 다음 바퀴로 돌아갑니다.
+3. **(S1)** `list_transactions`가 다시 `stream_all`에게 **"다음 거 줘!"**라고 요청합니다.
+4. **(R1 → R2)** `stream_all`은 아까 멈췄던 L116 바로 다음부터 재개해 `for line in line_gen:`의 다음 바퀴를 돕니다. `reverse_readline_generator`에서 두 번째 줄을 받아 `Transaction`으로 만든 뒤 다시 `yield`하고 **일시 정지**합니다.
+5. **(S2)** `list_transactions`가 두 번째 `tx`를 `cli.py`에 건네주고 다시 **일시 정지**합니다.
+
+##### 3단계: `limit = 2` 도달 및 조기 종료
+1. `cli.py`의 `list(...)`가 `TX-000009`를 담고, 또 **"다음 거 줘!"**라고 요청합니다.
+2. **(S3)** `list_transactions`가 L97 다음 줄부터 재개해 `count += 1`을 실행합니다. 이제 `count`는 `2`가 됩니다.
+3. **(S4)** `if count >= limit:` (`2 >= 2`)가 참이 되어 **`break`**가 실행되고, `list_transactions` 함수가 끝납니다(`StopIteration` 발생).
+4. **결과**: `stream_all`과 `reverse_readline_generator`는 **세 번째 줄을 요청받지 못했으므로 나머지 수만 줄의 파일 내용은 아예 읽지도 않고** 제너레이터가 닫힙니다.
+
+#### 한 줄 요약
+`stream_all`은 **파일의 JSON 한 줄을 `Transaction` 객체 1개로 바꿔서 멈추는 역할**, `list_transactions`는 **그걸 `limit`번만 받아서 넘기고 `break`로 파이프라인을 끊는 역할**을 합니다. 둘 다 `yield`로 연결되어 있기 때문에, 10만 줄짜리 파일이어도 `limit 2`면 딱 **2줄만 파싱하고 즉시 끝납니다.**
+
+
 
 
 ------

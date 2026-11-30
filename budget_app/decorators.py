@@ -11,6 +11,7 @@ def handle_cli_errors(func: Callable[..., Any]) -> Callable[..., Any]:
     @functools.wraps(func)
     def wrapper(*args: Any, **kwargs: Any) -> Any:
         try:
+            # 원래 함수 실행!!
             return func(*args, **kwargs)
         except KeyboardInterrupt:
             sys.stderr.write("\n[알림] 사용자에 의해 작업이 취소되었습니다.\n")
